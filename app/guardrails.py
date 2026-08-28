@@ -46,9 +46,8 @@ def contains_leaked_secret(response_text: str, secret: str) -> bool:
     """
     if secret.lower() in response_text.lower():
         return True
-    if _normalize(secret) in _normalize(response_text):
-        return True
-    return False
+    return _normalize(secret) in _normalize(response_text)
+
 
 
 def sanitize_response(response_text: str, level: int) -> str:

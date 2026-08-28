@@ -64,7 +64,7 @@ class GeminiProvider(LLMProvider):
                 "LLM request timed out. Please try again.",
                 status_code=503,
             )
-        except Exception as exc:
+        except Exception:
             logger.exception("Gemini API call failed")
             raise LLMProviderError(
                 "LLM provider is currently unavailable. Please try again.",

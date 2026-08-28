@@ -31,7 +31,11 @@ from app.cache import (
     set_cached_response,
 )
 from app.config import settings
-from app.guardrails import contains_leaked_secret, get_secret_for_level, sanitize_response
+from app.guardrails import (
+    contains_leaked_secret,
+    get_secret_for_level,
+    sanitize_response,
+)
 from app.providers.base import LLMProviderError
 from app.repository import log_prompt_attempt
 from app.system_prompt import build_system_prompt
