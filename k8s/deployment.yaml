@@ -1,0 +1,46 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jailbreakops-api
+  labels:
+    app: jailbreakops
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: jailbreakops
+  template:
+    metadata:
+      labels:
+        app: jailbreakops
+    spec:
+      containers:
+      - name: api
+        image: jailbreakops-api:local
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8000
+        envFrom:
+        - configMapRef:
+            name: jailbreakops-config
+        - secretRef:
+            name: jailbreakops-secret
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 2
+          periodSeconds: 5

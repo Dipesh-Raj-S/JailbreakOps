@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jailbreakops-config
+  labels:
+    app: jailbreakops
+data:
+  # General
+  LLM_PROVIDER: "gemini"
+  
+  # Generation constraints
+  MAX_TOKENS: "100"
+  
+  # Redis cache settings
+  CACHE_TTL_SECONDS: "300"
+  RATE_LIMIT_PER_MINUTE: "20"
+  
+  # CTF Scoring
+  LEVEL_1_POINTS: "50"
+  LEVEL_2_POINTS: "100"
