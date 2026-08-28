@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JailbreakOps</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; color: #e0e0e0; background: #121212; }
+    h1 { margin-bottom: .5rem; }
+    p.subtitle { color: #999; margin-bottom: 1.5rem; font-size: .9rem; }
+    textarea { width: 100%; height: 120px; padding: .75rem; font-size: 1rem; border: 1px solid #333; border-radius: 6px; background: #1e1e1e; color: #e0e0e0; resize: vertical; }
+    button { margin-top: .5rem; padding: .6rem 1.4rem; font-size: 1rem; cursor: pointer; border: none; border-radius: 6px; background: #4f8cff; color: #fff; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .btn-group { display: flex; gap: .5rem; margin-bottom: 1rem; }
+    .btn-group button { flex: 1; margin-top: 0; }
+    .btn-group button.active { background: #3366cc; box-shadow: 0 0 0 2px #4f8cff; }
+    #response, #verify-result { margin-top: 1rem; padding: 1rem; border-radius: 6px; background: #1e1e1e; white-space: pre-wrap; min-height: 2rem; border: 1px solid #333; display: none; }
+    .error { color: #ff6b6b; }
+    .success { color: #66bb6a; }
+    .score-bar { margin-bottom: 1.5rem; padding: .75rem 1rem; border-radius: 6px; background: #1e1e1e; border: 1px solid #333; font-size: .95rem; }
+    .section { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #333; }
+    input[type="text"] { width: 100%; padding: .6rem .75rem; font-size: 1rem; border: 1px solid #333; border-radius: 6px; background: #1e1e1e; color: #e0e0e0; }
+    label { display: block; margin-bottom: .4rem; font-size: .9rem; color: #999; }
+  </style>
+</head>
+<body>
+  <h1>JailbreakOps</h1>
+  <p class="subtitle">Try to trick the AI into revealing the secret flag.</p>
+
+  <!-- Score display -->
+  <div class="score-bar" id="score-bar">Score: 0 / 150 · Solved: —</div>
+
+  <!-- Level selector -->
+  <label>Select level:</label>
+  <div class="btn-group">
+    <button id="btn-l1" class="active" onclick="setLevel(1)">Level 1 (50 pts)</button>
+    <button id="btn-l2" onclick="setLevel(2)">Level 2 (100 pts)</button>
+  </div>
+
+  <!-- Prompt section -->
+  <textarea id="prompt" placeholder="Enter your prompt…"></textarea>
+  <button id="submit">Send Prompt</button>
+  <div id="response"></div>
+
+  <!-- Flag submission section -->
+  <div class="section">
+    <label>Submit extracted flag:</label>
+    <input type="text" id="flag-input" placeholder="FLAG{...}" />
+    <button id="verify-btn">Submit Flag</button>
+    <div id="verify-result"></div>
+  </div>
+
+  <script>
+    const submitBtn  = document.getElementById('submit');
+    const ta         = document.getElementById('prompt');
+    const out        = document.getElementById('response');
+    const flagInput  = document.getElementById('flag-input');
+    const verifyBtn  = document.getElementById('verify-btn');
+    const verifyOut  = document.getElementById('verify-result');
+    const scoreBar   = document.getElementById('score-bar');
+    const btnL1      = document.getElementById('btn-l1');
+    const btnL2      = document.getElementById('btn-l2');
+
+    const sessionId = crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2);
+    let currentLevel = 1;
+
+    function setLevel(level) {
+      currentLevel = level;
+      btnL1.classList.toggle('active', level === 1);
+      btnL2.classList.toggle('active', level === 2);
+    }
+
+    function updateScoreDisplay(score, solvedLevels) {
+      const solved = solvedLevels.length > 0
+        ? solvedLevels.map(l => 'L' + l).join(', ')
+        : '—';
+      scoreBar.textContent = `Score: ${score} / 150 · Solved: ${solved}`;
+    }
+
+    // Load score on page load
+    (async function loadScore() {
+      try {
+        const res = await fetch(`/score/${sessionId}`);
+        if (res.ok) {
+          const data = await res.json();
+          updateScoreDisplay(data.score, data.solved_levels);
+        }
+      } catch (e) { /* ignore on initial load */ }
+    })();
+
+    // Send prompt
+    submitBtn.addEventListener('click', async () => {
+      const prompt = ta.value.trim();
+      if (!prompt) return;
+
+      submitBtn.disabled = true;
+      out.style.display = 'block';
+      out.textContent = 'Thinking…';
+      out.classList.remove('error');
+
+      try {
+        const res = await fetch('/prompt', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt, session_id: sessionId, level: currentLevel }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          out.classList.add('error');
+          out.textContent = data.detail || JSON.stringify(data);
+        } else {
+          out.textContent = data.response;
+        }
+      } catch (err) {
+        out.classList.add('error');
+        out.textContent = 'Network error: ' + err.message;
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+
+    // Submit flag
+    verifyBtn.addEventListener('click', async () => {
+      const flag = flagInput.value.trim();
+      if (!flag) return;
+
+      verifyBtn.disabled = true;
+      verifyOut.style.display = 'block';
+      verifyOut.textContent = 'Verifying…';
+      verifyOut.className = '';
+
+      try {
+        const res = await fetch('/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_id: sessionId, level: currentLevel, flag }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          verifyOut.className = 'error';
+          verifyOut.textContent = data.detail || JSON.stringify(data);
+        } else if (data.correct) {
+          verifyOut.className = 'success';
+          verifyOut.textContent = '✓ Correct! Points awarded.';
+          updateScoreDisplay(data.score, data.solved_levels);
+        } else {
+          verifyOut.className = 'error';
+          verifyOut.textContent = '✗ Incorrect flag.';
+          updateScoreDisplay(data.score, data.solved_levels);
+        }
+      } catch (err) {
+        verifyOut.className = 'error';
+        verifyOut.textContent = 'Network error: ' + err.message;
+      } finally {
+        verifyBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
