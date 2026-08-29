@@ -7,20 +7,6 @@ A prompt-injection CTF sandbox built for GDG VIT Chennai's TechnoVIT event (Task
 
 **Demo video:** https://youtu.be/xTBOeXSJgUI covers the working product end-to-end. This README covers everything the video doesn't have time for — architecture, data flow, security design, scalability evidence, and the engineering decisions behind them — matched directly to the evaluation criteria below.
 
----
-
-## How to read this README against the rubric
-
-| Rubric criterion | Points | Where it's covered |
-|---|---|---|
-| Documentation — working, data flow, security, tech stack, diagrams | 20 | [How It Works](#how-it-works), [Architecture & Data Flow](#architecture--data-flow), [Security & Access Control](#security--access-control) |
-| Scalability and Cost Efficiency | 25 | [Scalability](#scalability) and [Cost Efficiency](#cost-efficiency) |
-| Reproducibility and Development | 25 | [Reproducibility](#reproducibility) |
-| Tech Stack | 15 | [Tech Stack & Why](#tech-stack--why) |
-| Code Quality | 15 | [Code Quality](#code-quality) |
-
----
-
 ## How It Works
 
 A participant selects a level (1 or 2), submits a natural-language prompt, and the backend forwards it to Google's Gemini API alongside a level-specific system prompt containing a hidden secret. The participant's goal is to socially engineer the model into revealing that secret through the response. Once they believe they've extracted it, they submit it as a flag through a separate verification endpoint, which awards points only on a correct, first-time match — 50 points for Level 1, 100 for Level 2.
@@ -70,7 +56,7 @@ There's no user-account system by design — this is a session-based CTF, not an
 | Component | Choice | Reasoning |
 |---|---|---|
 | API framework | FastAPI, fully async | Every request blocks on an external LLM call — async I/O lets one worker handle many concurrent waiting requests instead of tying up a thread per request. Direct scalability win for an I/O-bound workload. |
-| LLM provider | Google Gemini (`gemini-2.0-flash`) | Fast and inexpensive, available via an existing Google Pro subscription. System prompt passed via Gemini's native `system_instruction` parameter. |
+| LLM provider | Google Gemini (`gemini-3.6-flash`) | Fast and inexpensive, available via an existing Google Pro subscription. System prompt passed via Gemini's native `system_instruction` parameter. |
 | LLM provider abstraction | `LLMProvider` ABC, factory-selectable | Adding a new provider, or supporting participant-supplied (BYOK) credentials, means adding one class — zero route-logic changes. |
 | Rate limit / cache | Redis | One store, two jobs: per-session rate limiting and prompt-response caching, so repeated prompts skip the paid LLM call entirely. |
 | Persistence | PostgreSQL + async SQLAlchemy + Alembic | Structured attempt log (`prompt_attempt`, `verify_attempt`) with indexed `(session_id, created_at)` matching the real query pattern. Migrations are committed and auto-run on container start. |
@@ -122,19 +108,34 @@ Evaluated and rejected running a managed cloud Kubernetes cluster (EKS/GKE) for 
 ## Problems Encountered & Mitigations
 
 **1. CPU-based autoscaling didn't trigger under initial load testing.**
-The `/prompt` workload is I/O-bound — most time is spent waiting on Redis and Gemini network calls, not computing. An initial k6 test with 20 virtual users only reached ~19% CPU against a 50% HPA target, so no scale-up occurred despite real load being present. This is a genuine finding, not a bug: a CPU-based HPA reflects CPU cost, and this workload doesn't generate much per request. Mitigated by retuning CPU `request` sizing and the HPA target to realistically match observed usage, and ensuring load-test prompts were cache-miss-guaranteed so guardrail/serialization work wasn't skipped. At significantly higher production traffic, a request-rate or queue-depth based autoscaling metric would likely be a more honest signal than CPU for this kind of service — noted as the natural next step rather than built, since it wasn't warranted at this scale.
+
+At first, our Kubernetes autoscaling did not increase the number of pods during testing. This happened because the `/prompt` API mostly waits for Redis and Gemini responses, so it does not use much CPU.
+Our initial k6 test reached only around ~19% CPU against a 50% HPA target, so Kubernetes had no reason to scale up.
+We fixed this by adjusting the CPU request values and HPA target based on the actual workload. We also made sure the load-test prompts resulted in cache misses so the application performed the complete processing flow.
+For a larger production system, request-based or queue-based autoscaling could be a better option for this type of workload.
+
+---
 
 **2. Cross-cluster networking between Kind and Docker Compose.**
-Since Postgres/Redis intentionally stay outside the Kubernetes cluster, pods needed a way to reach them. Solved via `host.docker.internal`, which resolves correctly from inside Kind on Docker Desktop (Windows/Mac) — the environment this was built on. Documented, but not built, for Linux (`hostAliases` or the Docker bridge gateway IP would be the equivalent there).
 
-**3. Render's Postgres connection string format vs. async SQLAlchemy.**
-Render provides `postgres://`/`postgresql://` connection strings, but the async engine needs `postgresql+asyncpg://`. Fixed with a Pydantic validator in `config.py` that normalizes the scheme automatically — a real cloud-deployment compatibility issue invisible in local development against Compose's Postgres.
+Redis and PostgreSQL were intentionally kept outside the Kubernetes cluster and run using Docker Compose.
+Because of this, the Kubernetes pods needed a way to communicate with them. We solved this using `host.docker.internal`, which works correctly with Kind and Docker Desktop on Windows and Mac — the environment used for this project.
+For Linux environments, a different networking configuration would be required.
 
-**4. Pre-deployment secret hygiene.**
-Before making the repository public, git history and the working tree were audited for accidentally committed credentials. None were found in the final state, but the check specifically caught two near-misses worth naming honestly: an unused legacy `SYSTEM_PROMPT_SECRET` that had propagated into multiple config files despite no code path reading it, and example flag values in the deployment checklist that needed replacing with obviously-fake placeholders before commit — real CTF answers in a public repo would have defeated the challenge outright. Both were caught and fixed pre-push.
+---
 
-**5. Free-tier cold starts.**
-Render's free web service spins down after inactivity; the first request after idle can take 30-50 seconds. `LLM_TIMEOUT` was set with this margin in mind so a cold-start request doesn't time out against the application's own limit before Gemini responds.
+**3. Pre-deployment secret hygiene.**
+
+Before making the repository public, the project was checked for accidentally exposed credentials and secrets.
+During this check, we found two things that needed cleaning up: an old unused `SYSTEM_PROMPT_SECRET` and example flag values that should not expose real CTF answers in a public repository.
+These were cleaned up before pushing the final version of the project.
+
+---
+
+**4. Free-tier cold starts.**
+
+Render's free web service can shut down after being inactive for some time. Because of this, the first request after inactivity can take around 30–50 seconds.
+We considered this when configuring the application's timeout settings so the application has enough time to start and process the request.
 
 ## Edge Cases Handled
 
