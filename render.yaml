@@ -1,0 +1,65 @@
+# Render Blueprint Specification for JailbreakOps
+# Deploy all 3 services (Web API, Managed Redis, Managed PostgreSQL) via Render Blueprints.
+# Documentation: https://render.com/docs/blueprint-spec
+
+services:
+  # ── FastAPI Web API Service ───────────────────────────────────────────────
+  - type: web
+    name: jailbreakops-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      # LLM Provider Configuration
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_TIMEOUT
+        value: "30"
+      - key: MAX_TOKENS
+        value: "500"
+
+      # Rate Limiting & Response Caching
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "10"
+      - key: CACHE_TTL_SECONDS
+        value: "300"
+
+      # CTF Leveled Scoring Settings
+      - key: LEVEL_1_POINTS
+        value: "50"
+      - key: LEVEL_2_POINTS
+        value: "100"
+
+      # Dynamic Database & Cache Connection Strings (Never hardcoded)
+      - key: DATABASE_URL
+        fromDatabase:
+          name: jailbreakops-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: jailbreakops-redis
+          property: connectionString
+
+      # Secrets (Prompted in the Render Dashboard during initial Blueprint setup)
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: LEVEL_1_SECRET
+        sync: false
+      - key: LEVEL_2_SECRET
+        sync: false
+      
+
+  # ── Managed Redis Instance ────────────────────────────────────────────────
+  - type: keyvalue
+    name: jailbreakops-redis
+    plan: free
+    ipAllowList: [] # internal connections only
+
+databases:
+  # ── Managed PostgreSQL Database ───────────────────────────────────────────
+  - name: jailbreakops-db
+    databaseName: jailbreakops
+    user: jailbreakops
+    plan: free

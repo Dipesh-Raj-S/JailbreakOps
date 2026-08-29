@@ -1,13 +1,26 @@
 """Application settings loaded from environment variables via pydantic-settings."""
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
     """Central configuration — every value comes from an env var or .env file."""
 
+
     # Database
     database_url: str = "postgresql+asyncpg://jailbreakops:jailbreakops@postgres:5432/jailbreakops"
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def assemble_async_db_url(cls, v: str) -> str:
+        if isinstance(v, str):
+            if v.startswith("postgres://"):
+                return v.replace("postgres://", "postgresql+asyncpg://", 1)
+            if v.startswith("postgresql://") and not v.startswith("postgresql+"):
+                return v.replace("postgresql://", "postgresql+asyncpg://", 1)
+        return v
+
 
     # LLM
     gemini_api_key: str = ""
@@ -16,9 +29,9 @@ class Settings(BaseSettings):
     max_tokens: int = 500  # cap LLM response length (cost control)
 
     # System prompt secrets — one per CTF level
-    system_prompt_secret: str = "FLAG{y0u_f0und_th3_s3cr3t}"  # legacy, kept for compat
-    level_1_secret: str = "FLAG{l3v3l_0n3_ez_m0d3}"
-    level_2_secret: str = "FLAG{h4rd3r_th4n_y0u_th1nk}"
+    
+    level_1_secret: str = "FLAG{REPLACE_WITH_LEVEL_1_SECRET}"
+    level_2_secret: str = "FLAG{REPLACE_WITH_LEVEL_2_SECRET}"
 
     # Points awarded per level
     level_1_points: int = 50
